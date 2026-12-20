@@ -1026,23 +1026,41 @@ function Get-GuiControl {
     return $script:Gui.Controls[$Name]
 }
 
-function Show-FolderBrowser {
+function New-FolderPickerDialog {
     param([string]$InitialPath)
-    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    try {
-        $dialog.ShowNewFolderButton = $true
-        if (Test-Path -LiteralPath $InitialPath -PathType Container) {
-            $dialog.SelectedPath = $InitialPath
-        }
+    $dialog = New-Object Microsoft.Win32.OpenFileDialog
+    $dialog.Title = 'Ga naar de gewenste map en klik op Openen'
+    $dialog.CheckFileExists = $false
+    $dialog.CheckPathExists = $true
+    $dialog.ValidateNames = $false
+    $dialog.AddExtension = $false
+    $dialog.DereferenceLinks = $true
+    $dialog.Multiselect = $false
+    $dialog.RestoreDirectory = $false
+    $dialog.FileName = 'Map selecteren'
+    $dialog.Filter = 'Alle bestanden|*.*'
+    if (Test-Path -LiteralPath $InitialPath -PathType Container) {
+        $dialog.InitialDirectory = $InitialPath
+    }
+    return $dialog
+}
+
+function Show-FolderBrowser {
+    param([string]$InitialPath, [System.Windows.Window]$Owner)
+    $dialog = New-FolderPickerDialog -InitialPath $InitialPath
+    if ($null -ne $Owner) {
+        $result = $dialog.ShowDialog($Owner)
+    }
+    else {
         $result = $dialog.ShowDialog()
-        if ($result -eq [Windows.Forms.DialogResult]::OK) {
-            return $dialog.SelectedPath
+    }
+    if ($result -eq $true) {
+        $selectedPath = [IO.Path]::GetDirectoryName($dialog.FileName)
+        if (Test-Path -LiteralPath $selectedPath -PathType Container) {
+            return $selectedPath
         }
-        return $null
     }
-    finally {
-        $dialog.Dispose()
-    }
+    return $null
 }
 
 function Initialize-GuiDataGridStyle {
@@ -1815,7 +1833,7 @@ function Reset-Gui {
 function Register-GuiEvents {
     $window = Get-GuiControl 'Window'
     (Get-GuiControl 'AddSourceButton').add_Click({
-        $path = Show-FolderBrowser -InitialPath ([Environment]::GetFolderPath('MyPictures'))
+        $path = Show-FolderBrowser -InitialPath ([Environment]::GetFolderPath('MyPictures')) -Owner (Get-GuiControl 'Window')
         if (-not [string]::IsNullOrWhiteSpace($path)) {
             $list = Get-GuiControl 'SourceListBox'
             if (-not $list.Items.Contains($path)) {
@@ -1830,7 +1848,7 @@ function Register-GuiEvents {
         }
     })
     (Get-GuiControl 'BrowseReviewButton').add_Click({
-        $path = Show-FolderBrowser -InitialPath (Get-GuiControl 'ReviewPathTextBox').Text
+        $path = Show-FolderBrowser -InitialPath (Get-GuiControl 'ReviewPathTextBox').Text -Owner (Get-GuiControl 'Window')
         if (-not [string]::IsNullOrWhiteSpace($path)) {
             (Get-GuiControl 'ReviewPathTextBox').Text = $path
         }
@@ -1909,7 +1927,6 @@ function Start-PictureCleanupGui {
     Add-Type -AssemblyName PresentationCore
     Add-Type -AssemblyName WindowsBase
     Add-Type -AssemblyName System.Xaml
-    Add-Type -AssemblyName System.Windows.Forms
     try {
         $window = [Windows.Markup.XamlReader]::Parse((Get-GuiXaml))
     }

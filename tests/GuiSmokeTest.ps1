@@ -26,7 +26,11 @@ try {
         }
     }
     Initialize-GuiDataGridStyle -Window $window
-    "WPF XAML smoke test: OK ($($names.Count) controles)"
+    $picker = New-FolderPickerDialog -InitialPath $HOME
+    if ($picker.CheckFileExists -or -not $picker.CheckPathExists -or $picker.ValidateNames -or $picker.AddExtension) {
+        throw 'De WPF-mapkiezer heeft een onveilige configuratie.'
+    }
+    "WPF XAML smoke test: OK ($($names.Count) controles en mapkiezer)"
 }
 catch {
     throw ("WPF XAML smoke test mislukt." + [Environment]::NewLine + (Get-ExceptionDetail -Exception $_.Exception))
