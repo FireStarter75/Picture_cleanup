@@ -188,6 +188,22 @@ try {
     Assert-True ($proposals.Count -eq 1 -and $proposals[0].Category -eq 'Ordenen') 'Organize proposal missing'
     Assert-True ($proposals[0].Destination.Contains('2025/03 - maart') -or $proposals[0].Destination.Contains('2025\03 - maart')) 'Dutch year/month destination failed'
 
+    $nestedSource = Join-Path $temp 'NestedSource'
+    $nestedReview = Join-Path $temp 'NestedReview'
+    $deepDirectory = Join-Path $nestedSource 'Level1/Level2/Level3'
+    $null = New-Item -ItemType Directory -Path $deepDirectory, $nestedReview -Force
+    $deepFile = Join-Path $deepDirectory 'deep.jpg'
+    [IO.File]::WriteAllText($deepFile, 'deep')
+    $nestedScan = New-TestState
+    Start-PictureCleanupScan -State $nestedScan -SourcePath @($nestedSource) -ReviewPath $nestedReview -BlurThreshold 100 -MinResolution 400
+    Assert-True ($nestedScan.Files.Count -eq 1) 'Recursive scan did not find exactly one deep file'
+    Assert-True ($nestedScan.Files[0].Source -eq $deepFile) 'Recursive scan found the wrong file'
+    Assert-True ($nestedScan.ScannedDirectories -ge 4) 'Recursive scan did not visit all directory levels'
+    Assert-True ($nestedScan.SkippedDirectories -eq 0) 'Recursive scan unexpectedly skipped a directory'
+    Assert-True (Test-Path $nestedScan.DirectoryReportPath) 'Directory report missing'
+    $directoryReport = Get-Content -LiteralPath $nestedScan.DirectoryReportPath -Raw
+    Assert-True ($directoryReport.Contains('Level3') -and $directoryReport.Contains('Verwerkt')) 'Directory report lacks visited deep directory'
+
     if ($env:OS -eq 'Windows_NT') {
         $imageSource = Join-Path $temp 'ImageSource'
         $imageReview = Join-Path $temp 'ImageReview'

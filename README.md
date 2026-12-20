@@ -4,7 +4,8 @@ Picture Cleanup is een lokale foto-opruimtool voor Windows 11. Het project besta
 
 ## Functies
 
-- Droge scan van zelf gekozen bronmappen, met standaarddetectie van Afbeeldingen en OneDrive-fotomappen.
+- Droge recursieve scan van zelf gekozen bronmappen en alle gewone submappen, met standaarddetectie van Afbeeldingen en OneDrive-fotomappen.
+- Een `Maprapport.csv` met elk bezocht, overgeslagen of mislukt mappad en de reden.
 - Exacte duplicaten op basis van streaming SHA-256, niet op bestandsnaam.
 - Automatische bewaarderkeuze op oudste `LastWriteTime`, daarna `CreationTime` en volledige padnaam.
 - Duplicaatgroepen met preview, alternatieve bewaarderkeuze en goedkeuring per groep of in bulk.
@@ -39,12 +40,12 @@ powershell.exe -STA -NoProfile -File .\PictureCleanup.ps1 `
   -MinResolution 400
 ```
 
-Zonder `-SourcePath` kiest de tool de beschikbare standaardfotomappen. Extra mappen kunnen ook in de GUI worden toegevoegd.
+Zonder `-SourcePath` kiest de tool de beschikbare standaardfotomappen. Extra mappen kunnen ook in de GUI worden toegevoegd. Kies bij **Map toevoegen** of **Bladeren** de bovenliggende map en klik op **Openen**; je hoeft geen bestand te selecteren. Gewone submappen worden recursief meegenomen.
 
 ## Werkwijze
 
 1. **Start droge scan**
-   De scan verplaatst geen foto's. Hij maakt alleen een runmap en `Scanrapport.csv` in de reviewmap. De reviewmap mag niet binnen een bronmap liggen en geen bronmap omsluiten.
+   De scan verplaatst geen foto's. Hij maakt alleen een runmap met `Scanrapport.csv` en `Maprapport.csv` in de reviewmap. De reviewmap mag niet binnen een bronmap liggen en geen bronmap omsluiten.
 
 2. **Beoordeel duplicaten**
    Selecteer een groep en bekijk de bestanden en preview. Het oudste bestand is standaard de bewaarder. Kies eventueel een ander bestand met **Behoud geselecteerd bestand** en keur de groep daarna goed. Een groep goedkeuren selecteert alleen de overige kopieën, nooit de gekozen bewaarder.
@@ -65,9 +66,9 @@ Zonder `-SourcePath` kiest de tool de beschikbare standaardfotomappen. Extra map
 - Voor bestanden zonder scanhash worden bestandsgrootte en `LastWriteTime` gecontroleerd op wijzigingen sinds de scan.
 - Na verplaatsing wordt de hash opnieuw gecontroleerd.
 - `Uitvoeringsrapport.csv` bevat de werkelijke bron, bestemming, hash, status en eventuele fout van elke verwerkte actie.
-- OneDrive-placeholders en andere reparse points worden overgeslagen om onverwachte downloads en maplussen te voorkomen.
+- OneDrive-placeholders en andere reparse points worden overgeslagen om onverwachte downloads en maplussen te voorkomen. Ook overgeslagen submappen en mapfouten worden gemeld.
 
-`Scanrapport.csv` is een momentopname van de droge scan. `Uitvoeringsrapport.csv` is het gezaghebbende rapport voor daadwerkelijk uitgevoerde acties.
+`Scanrapport.csv` is een momentopname van de droge scan. `Maprapport.csv` toont welke bron- en submappen zijn verwerkt, overgeslagen of mislukt, inclusief de reden. `Uitvoeringsrapport.csv` is het gezaghebbende rapport voor daadwerkelijk uitgevoerde acties.
 
 ## Formaten en beeldanalyse
 
@@ -93,4 +94,4 @@ powershell.exe -NoProfile -File .\tests\CoreTests.ps1
 powershell.exe -STA -NoProfile -File .\tests\GuiSmokeTest.ps1
 ```
 
-De kerntests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De GUI-smoketest laadt de volledige XAML via `XamlReader` zonder het venster te openen. De interactieve interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.
+De kerntests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, recursieve submapscans, maprapportage, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De GUI-smoketest laadt de volledige XAML via `XamlReader` zonder het venster te openen. De interactieve interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.

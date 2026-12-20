@@ -482,6 +482,15 @@ function ConvertTo-FileReportRow {
     }
 }
 
+function Add-DirectoryAuditRecord {
+    param([object]$List, [string]$Status, [string]$Path, [string]$Reason)
+    [void]$List.Add([pscustomobject]@{
+        Status = $Status
+        Path = $Path
+        Reason = $Reason
+    })
+}
+
 function Start-PictureCleanupScan {
     param([hashtable]$State, [string[]]$SourcePath, [string]$ReviewPath, [double]$BlurThreshold, [int]$MinResolution)
     $runId = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
@@ -493,6 +502,9 @@ function Start-PictureCleanupScan {
     $State.Total = -1
     $records = New-Object 'System.Collections.Generic.List[object]'
     $errors = New-Object 'System.Collections.Generic.List[string]'
+    $directoryAudit = New-Object 'System.Collections.Generic.List[object]'
+    $scannedDirectoryCount = 0
+    $skippedDirectoryCount = 0
     $seen = @{}
     $nextId = 0
 
@@ -503,9 +515,12 @@ function Start-PictureCleanupScan {
         }
         if (-not (Test-Path -LiteralPath $source -PathType Container)) {
             [void]$errors.Add("Bronmap ontbreekt: $source")
+            Add-DirectoryAuditRecord -List $directoryAudit -Status 'Mislukt' -Path $source -Reason 'Bronmap ontbreekt'
+            $skippedDirectoryCount++
             continue
         }
         $root = Get-Item -LiteralPath $source
+        Add-DirectoryAuditRecord -List $directoryAudit -Status 'Bronmap' -Path $root.FullName -Reason ''
         $stack = New-Object 'System.Collections.Generic.Stack[System.IO.DirectoryInfo]'
         $stack.Push($root)
         while ($stack.Count -gt 0) {
@@ -515,8 +530,12 @@ function Start-PictureCleanupScan {
             }
             $directory = $stack.Pop()
             if (Test-PathWithin -Path $directory.FullName -Root $ReviewPath) {
+                Add-DirectoryAuditRecord -List $directoryAudit -Status 'Overgeslagen' -Path $directory.FullName -Reason 'Reviewmap uitgesloten'
+                $skippedDirectoryCount++
                 continue
             }
+            $scannedDirectoryCount++
+            Add-DirectoryAuditRecord -List $directoryAudit -Status 'Verwerkt' -Path $directory.FullName -Reason ''
             try {
                 foreach ($file in $directory.EnumerateFiles()) {
                     if ($State.Cancel) {
@@ -546,9 +565,14 @@ function Start-PictureCleanupScan {
                 }
                 foreach ($child in $directory.EnumerateDirectories()) {
                     if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                        [void]$errors.Add("Submap overgeslagen vanwege reparse point: $($child.FullName)")
+                        Add-DirectoryAuditRecord -List $directoryAudit -Status 'Overgeslagen' -Path $child.FullName -Reason 'Reparse point of OneDrive-placeholder'
+                        $skippedDirectoryCount++
                         continue
                     }
                     if (Test-PathWithin -Path $child.FullName -Root $ReviewPath) {
+                        Add-DirectoryAuditRecord -List $directoryAudit -Status 'Overgeslagen' -Path $child.FullName -Reason 'Reviewmap uitgesloten'
+                        $skippedDirectoryCount++
                         continue
                     }
                     $stack.Push($child)
@@ -556,6 +580,8 @@ function Start-PictureCleanupScan {
             }
             catch {
                 [void]$errors.Add(('Fout in map {0}: {1}' -f $directory.FullName, $_.Exception.Message))
+                Add-DirectoryAuditRecord -List $directoryAudit -Status 'Mislukt' -Path $directory.FullName -Reason $_.Exception.Message
+                $skippedDirectoryCount++
             }
         }
     }
@@ -707,9 +733,24 @@ function Start-PictureCleanupScan {
     catch {
         [void]$errors.Add("Scanrapport kon niet worden geschreven: $($_.Exception.Message)")
     }
+    $directoryReportPath = Join-Path $reviewRunPath 'Maprapport.csv'
+    $directoryReportRows = @($directoryAudit | ForEach-Object {
+        [pscustomobject]@{ RunId = $runId; Status = $_.Status; Path = $_.Path; Reason = $_.Reason }
+    })
+    $State.DirectoryReportPath = ''
+    try {
+        Export-Report -Rows $directoryReportRows -Properties @('RunId', 'Status', 'Path', 'Reason') -Path $directoryReportPath
+        $State.DirectoryReportPath = $directoryReportPath
+    }
+    catch {
+        [void]$errors.Add("Maprapport kon niet worden geschreven: $($_.Exception.Message)")
+    }
     $State.Files = $records.ToArray()
     $State.Groups = $groups.ToArray()
     $State.Actions = $actions
+    $State.ScannedDirectories = $scannedDirectoryCount
+    $State.SkippedDirectories = $skippedDirectoryCount
+    $State.DirectoryAudit = $directoryAudit.ToArray()
     $State.Errors = $errors.ToArray()
     $State.Phase = 'Gereed'
     $State.Processed = $records.Count
@@ -1544,6 +1585,10 @@ function Invoke-GuiScan {
             RunId = ''
             ReviewRunPath = ''
             ReportPath = ''
+            DirectoryReportPath = ''
+            DirectoryAudit = @()
+            ScannedDirectories = 0
+            SkippedDirectories = 0
         })
         $operation = {
             param($ScriptPath, $State, $Sources, $Review, $Blur, $Minimum)
@@ -1600,13 +1645,24 @@ function Complete-GuiScan {
     (Get-GuiControl 'OpenReportButton').IsEnabled = -not [string]::IsNullOrEmpty($script:Gui.ReportPath)
     (Get-GuiControl 'OpenReviewButton').IsEnabled = (Test-Path -LiteralPath $script:Gui.ReviewRunPath)
     (Get-GuiControl 'ProgressBar').Value = 100
-    (Get-GuiControl 'StatusTextBlock').Text = ('Scan gereed: {0} bestanden, {1} duplicaatgroepen en {2} voorgestelde acties. Rapport: {3}' -f
-        $script:Gui.Files.Count, $script:Gui.Groups.Count, $script:Gui.Actions.Count, $script:Gui.ReportPath)
+    $scanStatus = ('Scan gereed: {0} bestanden in {1} mappen; {2} mappen overgeslagen. {3} duplicaatgroepen en {4} voorgestelde acties.' -f
+        $script:Gui.Files.Count, $state.ScannedDirectories, $state.SkippedDirectories, $script:Gui.Groups.Count, $script:Gui.Actions.Count)
+    if (-not [string]::IsNullOrEmpty($script:Gui.ReportPath)) {
+        $scanStatus += [Environment]::NewLine + "Rapport: $($script:Gui.ReportPath)"
+    }
+    if (-not [string]::IsNullOrEmpty([string]$state.DirectoryReportPath)) {
+        $scanStatus += [Environment]::NewLine + "Maprapport: $($state.DirectoryReportPath)"
+    }
+    (Get-GuiControl 'StatusTextBlock').Text = $scanStatus
     if ($script:Gui.Groups.Count -gt 0) {
         (Get-GuiControl 'DuplicateGroupsGrid').SelectedIndex = 0
     }
     if ($state.Errors.Count -gt 0) {
-        [Windows.MessageBox]::Show((Get-GuiControl 'Window'), ($state.Errors -join [Environment]::NewLine),
+        $warningLines = @($state.Errors | Select-Object -First 20)
+        if ($state.Errors.Count -gt 20) {
+            $warningLines += ('... en {0} extra meldingen. Zie Maprapport.csv voor de mapdetails.' -f ($state.Errors.Count - 20))
+        }
+        [Windows.MessageBox]::Show((Get-GuiControl 'Window'), ($warningLines -join [Environment]::NewLine),
             'Scan waarschuwingen', [Windows.MessageBoxButton]::OK, [Windows.MessageBoxImage]::Warning)
     }
 }
