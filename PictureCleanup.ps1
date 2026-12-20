@@ -815,7 +815,6 @@ function Get-GuiXaml {
         WindowStartupLocation="CenterScreen" Background="#FF111827" Foreground="#FFF3F4F6"
         FontFamily="Segoe UI" FontSize="13">
     <Window.Resources>
-        <SolidColorBrush x:Key="GridLineBrush" Color="#FF374151" />
         <Style TargetType="Button">
             <Setter Property="Background" Value="#FF2563EB" />
             <Setter Property="Foreground" Value="White" />
@@ -856,36 +855,6 @@ function Get-GuiXaml {
             <Setter Property="Foreground" Value="#FFF3F4F6" />
             <Setter Property="Padding" Value="8,5" />
             <Setter Property="Margin" Value="4" />
-        </Style>
-        <Style TargetType="DataGrid">
-            <Setter Property="Background" Value="#FF111827" />
-            <Setter Property="Foreground" Value="#FFF3F4F6" />
-            <Setter Property="BorderBrush" Value="#FF374151" />
-            <Setter Property="GridLinesBrush" Value="{StaticResource GridLineBrush}" />
-            <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource GridLineBrush}" />
-            <Setter Property="VerticalGridLinesBrush" Value="{StaticResource GridLineBrush}" />
-            <Setter Property="RowBackground" Value="#FF1F2937" />
-            <Setter Property="AlternatingRowBackground" Value="#FF182234" />
-            <Setter Property="HeadersVisibility" Value="Column" />
-            <Setter Property="CanUserAddRows" Value="False" />
-            <Setter Property="CanUserDeleteRows" Value="False" />
-            <Setter Property="AutoGenerateColumns" Value="False" />
-            <Setter Property="EnableRowVirtualization" Value="True" />
-            <Setter Property="EnableColumnVirtualization" Value="True" />
-            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
-            <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
-        </Style>
-        <Style TargetType="DataGridColumnHeader">
-            <Setter Property="Background" Value="#FF374151" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Padding" Value="8,6" />
-        </Style>
-        <Style TargetType="DataGridCell">
-            <Setter Property="Foreground" Value="#FFF3F4F6" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="6,4" />
         </Style>
         <Style TargetType="TabItem">
             <Setter Property="Foreground" Value="#FFF3F4F6" />
@@ -1073,6 +1042,35 @@ function Show-FolderBrowser {
     }
     finally {
         $dialog.Dispose()
+    }
+}
+
+function Initialize-GuiDataGridStyle {
+    param([System.Windows.Window]$Window)
+    $converter = New-Object Windows.Media.BrushConverter
+    $background = $converter.ConvertFromString('#FFF9FAFB')
+    $foreground = $converter.ConvertFromString('#FF111827')
+    $border = $converter.ConvertFromString('#FF374151')
+    $row = $converter.ConvertFromString('#FFFFFFFF')
+    $alternate = $converter.ConvertFromString('#FFF3F4F6')
+    foreach ($name in @('DuplicateGroupsGrid', 'DuplicateFilesGrid', 'ChangesGrid')) {
+        $grid = $Window.FindName($name)
+        if ($null -eq $grid) {
+            throw "GUI-controle ontbreekt: $name"
+        }
+        $grid.Background = $background
+        $grid.Foreground = $foreground
+        $grid.BorderBrush = $border
+        $grid.RowBackground = $row
+        $grid.AlternatingRowBackground = $alternate
+        $grid.HeadersVisibility = [Windows.Controls.DataGridHeadersVisibility]::Column
+        $grid.CanUserAddRows = $false
+        $grid.CanUserDeleteRows = $false
+        $grid.AutoGenerateColumns = $false
+        $grid.EnableRowVirtualization = $true
+        $grid.EnableColumnVirtualization = $true
+        [Windows.Controls.VirtualizingPanel]::SetIsVirtualizing($grid, $true)
+        [Windows.Controls.ScrollViewer]::SetCanContentScroll($grid, $true)
     }
 }
 
@@ -1937,6 +1935,7 @@ function Start-PictureCleanupGui {
             $script:Gui.Controls[$name] = $control
         }
     }
+    Initialize-GuiDataGridStyle -Window $window
     New-GuiTables
     $sources = @($SourcePath)
     if ($sources.Count -eq 0) {

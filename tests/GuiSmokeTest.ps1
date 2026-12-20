@@ -25,6 +25,7 @@ try {
             throw "GUI-controle ontbreekt: $name"
         }
     }
+    Initialize-GuiDataGridStyle -Window $window
     "WPF XAML smoke test: OK ($($names.Count) controles)"
 }
 catch {
