@@ -1,16 +1,28 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$InputScript = (Join-Path (Split-Path -Parent $PSScriptRoot) 'PictureCleanup.ps1'),
-    [string]$OutputFile = (Join-Path (Split-Path -Parent $PSScriptRoot) 'PictureCleanup.exe'),
+    [string]$InputScript = '',
+    [string]$OutputFile = '',
     [switch]$CreateShortcut
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$toolsDirectory = $PSScriptRoot
+if ([string]::IsNullOrEmpty($toolsDirectory)) {
+    $toolsDirectory = Split-Path -Parent $PSCommandPath
+}
+$projectRoot = Split-Path -Parent $toolsDirectory
+if ([string]::IsNullOrWhiteSpace($InputScript)) {
+    $InputScript = Join-Path $projectRoot 'PictureCleanup.ps1'
+}
+if ([string]::IsNullOrWhiteSpace($OutputFile)) {
+    $OutputFile = Join-Path $projectRoot 'PictureCleanup.exe'
+}
+
 $InputScript = [IO.Path]::GetFullPath($InputScript)
 $OutputFile = [IO.Path]::GetFullPath($OutputFile)
-$launcherSource = Join-Path $PSScriptRoot 'Launcher.cs'
+$launcherSource = Join-Path $toolsDirectory 'Launcher.cs'
 
 if (-not (Test-Path -LiteralPath $InputScript -PathType Leaf)) {
     throw "PowerShell-script niet gevonden: $InputScript"

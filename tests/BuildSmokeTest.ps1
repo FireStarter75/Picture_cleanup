@@ -7,16 +7,22 @@ if ($env:OS -ne 'Windows_NT') {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$inputScript = Join-Path $root 'PictureCleanup.ps1'
-$buildScript = Join-Path $root 'tools/Build-LocalExe.ps1'
+$sourceScript = Join-Path $root 'PictureCleanup.ps1'
+$sourceTools = Join-Path $root 'tools'
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('picture-build-' + [guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Path $temp
-$outputFile = Join-Path $temp 'PictureCleanup.exe'
+$projectRoot = Join-Path $temp 'Project'
+$toolsDirectory = Join-Path $projectRoot 'tools'
+$null = New-Item -ItemType Directory -Path $toolsDirectory -Force
+$inputScript = Join-Path $projectRoot 'PictureCleanup.ps1'
+$buildScript = Join-Path $toolsDirectory 'Build-LocalExe.ps1'
+$outputFile = Join-Path $projectRoot 'PictureCleanup.exe'
+Copy-Item -LiteralPath $sourceScript -Destination $inputScript
+Copy-Item -Path (Join-Path $sourceTools '*') -Destination $toolsDirectory -Recurse
 
 try {
-    & $buildScript -InputScript $inputScript -OutputFile $outputFile
+    & $buildScript
     if (-not (Test-Path -LiteralPath $outputFile -PathType Leaf)) {
-        throw 'De build heeft geen exe gemaakt.'
+        throw 'De build heeft geen exe gemaakt met de standaardpaden.'
     }
     $bytes = [IO.File]::ReadAllBytes($outputFile)
     if ($bytes.Length -eq 0) {
@@ -40,7 +46,7 @@ try {
     if ($embedded -ne $source) {
         throw 'Het ingebedde script wijkt af van de bron.'
     }
-    'Build smoke test: OK'
+    'Build smoke test: OK (inclusief standaardpaden)'
 }
 finally {
     if (Test-Path $temp) {
