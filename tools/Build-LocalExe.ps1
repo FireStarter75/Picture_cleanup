@@ -51,9 +51,17 @@ $arguments = @(
     ('"{0}"' -f $launcherSource)
 )
 
-& $compiler @arguments
-if ($LASTEXITCODE -ne 0) {
-    throw "De C#-compilatie is mislukt met exitcode $LASTEXITCODE."
+$compilerOutput = @(& $compiler @arguments 2>&1)
+$compilerExitCode = $LASTEXITCODE
+if ($compilerOutput.Count -gt 0) {
+    $compilerOutput | ForEach-Object { Write-Host ("{0}" -f $_) }
+}
+if ($compilerExitCode -ne 0) {
+    $details = ($compilerOutput | Out-String -Width 4096).Trim()
+    if ([string]::IsNullOrWhiteSpace($details)) {
+        $details = 'De compiler gaf geen aanvullende foutinformatie.'
+    }
+    throw "De C#-compilatie is mislukt met exitcode $compilerExitCode.`n$details"
 }
 
 $executable = Get-Item -LiteralPath $OutputFile
