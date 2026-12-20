@@ -6,6 +6,7 @@ Picture Cleanup is een lokale foto-opruimtool voor Windows 11. Het project besta
 
 - Droge recursieve scan van zelf gekozen bronmappen en alle gewone submappen, met standaarddetectie van Afbeeldingen en OneDrive-fotomappen.
 - Een `Maprapport.csv` met elk bezocht, overgeslagen of mislukt mappad en de reden.
+- Opt-in voor OneDrive-reparse points met een downloadwaarschuwing en canonieke lusbeveiliging; standaard uitgeschakeld.
 - Exacte duplicaten op basis van streaming SHA-256, niet op bestandsnaam.
 - Automatische bewaarderkeuze op oudste `LastWriteTime`, daarna `CreationTime` en volledige padnaam.
 - Duplicaatgroepen met preview, alternatieve bewaarderkeuze en goedkeuring per groep of in bulk.
@@ -64,7 +65,7 @@ De exe is **unsigned**. Windows SmartScreen of antivirus kan een waarschuwing to
 ## Werkwijze
 
 1. **Start droge scan**
-   De scan verplaatst geen foto's. Hij maakt alleen een runmap met `Scanrapport.csv` en `Maprapport.csv` in de reviewmap. De reviewmap mag niet binnen een bronmap liggen en geen bronmap omsluiten.
+   De scan verplaatst geen foto's. Hij maakt alleen een runmap met `Scanrapport.csv` en `Maprapport.csv` in de reviewmap. De reviewmap mag niet binnen een bronmap liggen en geen bronmap omsluiten. Vink **OneDrive meenemen** alleen aan als je wilt dat OneDrive-placeholders worden gedownload voor hashing en analyse; elke inschakeling vraagt opnieuw om bevestiging.
 
 2. **Beoordeel duplicaten**
    Selecteer een groep en bekijk de bestanden en preview. Het oudste bestand is standaard de bewaarder. Kies eventueel een ander bestand met **Behoud geselecteerd bestand** en keur de groep daarna goed. Een groep goedkeuren selecteert alleen de overige kopieën, nooit de gekozen bewaarder.
@@ -85,7 +86,7 @@ De exe is **unsigned**. Windows SmartScreen of antivirus kan een waarschuwing to
 - Voor bestanden zonder scanhash worden bestandsgrootte en `LastWriteTime` gecontroleerd op wijzigingen sinds de scan.
 - Na verplaatsing wordt de hash opnieuw gecontroleerd.
 - `Uitvoeringsrapport.csv` bevat de werkelijke bron, bestemming, hash, status en eventuele fout van elke verwerkte actie.
-- OneDrive-placeholders en andere reparse points worden overgeslagen om onverwachte downloads en maplussen te voorkomen. Ook overgeslagen submappen en mapfouten worden gemeld.
+- OneDrive-placeholders en andere reparse points worden standaard overgeslagen om onverwachte downloads en maplussen te voorkomen. Met **OneDrive meenemen** worden alleen paden onder de gedetecteerde OneDrive-roots opgenomen; andere junctions blijven overgeslagen. Canonieke doelpaden voorkomen dat een map via een link opnieuw of in een lus wordt gelezen. Ook meegenomen en overgeslagen submappen en mapfouten worden gemeld.
 
 `Scanrapport.csv` is een momentopname van de droge scan. `Maprapport.csv` toont welke bron- en submappen zijn verwerkt, overgeslagen of mislukt, inclusief de reden. `Uitvoeringsrapport.csv` is het gezaghebbende rapport voor daadwerkelijk uitgevoerde acties.
 
@@ -112,6 +113,7 @@ Voer de zelfstandige tests zonder extra modules uit:
 powershell.exe -NoProfile -File .\tests\CoreTests.ps1
 powershell.exe -STA -NoProfile -File .\tests\GuiSmokeTest.ps1
 powershell.exe -NoProfile -File .\tests\BuildSmokeTest.ps1
+powershell.exe -NoProfile -File .\tests\OneDriveTests.ps1
 ```
 
-De kerntests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, recursieve submapscans, maprapportage, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De GUI-smoketest laadt de volledige XAML via `XamlReader` zonder het venster te openen. De build-smoketest compileert de exe tijdelijk en vergelijkt de ingebedde script-resource met het bronbestand. De interactieve interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.
+De kerntests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, recursieve submapscans, maprapportage, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De GUI-smoketest laadt de volledige XAML via `XamlReader` zonder het venster te openen. De build-smoketest compileert de exe tijdelijk en vergelijkt de ingebedde script-resource met het bronbestand. De OneDrive-tests controleren opt-in/opt-out, map- en bestandslinks, rapportages, lusbeveiliging en doorgifte via achtergrond-runspaces met lokale testlinks; er wordt geen echte OneDrive-data gedownload. De interactieve interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.

@@ -5,7 +5,8 @@ param(
     [ValidateRange(0, 1000000)]
     [double]$BlurThreshold = 100,
     [ValidateRange(1, 10000)]
-    [int]$MinResolution = 400
+    [int]$MinResolution = 400,
+    [switch]$IncludeOneDrive
 )
 
 Set-StrictMode -Version Latest
@@ -76,6 +77,84 @@ function Get-FileSha256 {
             $stream.Dispose()
         }
         $algorithm.Dispose()
+    }
+}
+
+function Get-OneDriveRootPath {
+    $unique = @{}
+    foreach ($variable in @('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer')) {
+        $base = [Environment]::GetEnvironmentVariable($variable)
+        if (-not [string]::IsNullOrWhiteSpace($base)) {
+            try {
+                $fullPath = [IO.Path]::GetFullPath($base)
+                if (-not $unique.ContainsKey($fullPath)) {
+                    $unique[$fullPath] = $true
+                    Write-Output $fullPath
+                }
+            }
+            catch {
+            }
+        }
+    }
+}
+
+function Test-OneDrivePath {
+    param([string]$Path, [string[]]$OneDriveRoots)
+    foreach ($root in $OneDriveRoots) {
+        if (-not [string]::IsNullOrWhiteSpace($root) -and (Test-PathWithin -Path $Path -Root $root)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Get-CanonicalDirectoryPath {
+    param([string]$Path)
+    if ($env:OS -ne 'Windows_NT') {
+        $item = Get-Item -LiteralPath $Path -Force
+        if ($null -ne $item.PSObject.Methods['ResolveLinkTarget']) {
+            $target = $item.ResolveLinkTarget($true)
+            if ($null -ne $target) {
+                return $target.FullName
+            }
+        }
+        return [IO.Path]::GetFullPath($Path)
+    }
+    if ($null -eq ('PictureCleanup.NativeMethods' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+namespace PictureCleanup
+{
+    public static class NativeMethods
+    {
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern IntPtr CreateFile(string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern uint GetFinalPathNameByHandle(IntPtr file, StringBuilder filePath, uint filePathLength, uint flags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool CloseHandle(IntPtr handle);
+    }
+}
+'@
+    }
+    $handle = [PictureCleanup.NativeMethods]::CreateFile($Path, 0, 7, [IntPtr]::Zero, 3, 0x02000000, [IntPtr]::Zero)
+    if ($handle -eq [IntPtr]::Zero -or $handle.ToInt64() -eq -1) {
+        return [IO.Path]::GetFullPath($Path)
+    }
+    try {
+        $builder = New-Object System.Text.StringBuilder -ArgumentList 32768
+        $length = [PictureCleanup.NativeMethods]::GetFinalPathNameByHandle($handle, $builder, 32768, 0)
+        if ($length -gt 0 -and $length -lt 32768) {
+            return $builder.ToString()
+        }
+        return [IO.Path]::GetFullPath($Path)
+    }
+    finally {
+        [void][PictureCleanup.NativeMethods]::CloseHandle($handle)
     }
 }
 
@@ -492,7 +571,7 @@ function Add-DirectoryAuditRecord {
 }
 
 function Start-PictureCleanupScan {
-    param([hashtable]$State, [string[]]$SourcePath, [string]$ReviewPath, [double]$BlurThreshold, [int]$MinResolution)
+    param([hashtable]$State, [string[]]$SourcePath, [string]$ReviewPath, [double]$BlurThreshold, [int]$MinResolution, [switch]$IncludeOneDrive)
     $runId = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
     $reviewRunPath = Join-Path $ReviewPath $runId
     $State.RunId = $runId
@@ -505,6 +584,12 @@ function Start-PictureCleanupScan {
     $directoryAudit = New-Object 'System.Collections.Generic.List[object]'
     $scannedDirectoryCount = 0
     $skippedDirectoryCount = 0
+    $oneDriveRoots = @(Get-OneDriveRootPath)
+    $visitedDirectoryTargets = @{}
+    $State.IncludeOneDrive = [bool]$IncludeOneDrive
+    if ($IncludeOneDrive -and $oneDriveRoots.Count -eq 0) {
+        [void]$errors.Add('OneDrive meenemen is actief, maar er is geen OneDrive-root gevonden. Reparse points blijven overgeslagen.')
+    }
     $seen = @{}
     $nextId = 0
 
@@ -534,8 +619,23 @@ function Start-PictureCleanupScan {
                 $skippedDirectoryCount++
                 continue
             }
+            if ($IncludeOneDrive) {
+                $canonicalDirectory = Get-CanonicalDirectoryPath -Path $directory.FullName
+                if ($visitedDirectoryTargets.ContainsKey($canonicalDirectory)) {
+                    [void]$errors.Add("Map al bezocht of reparse-lus overgeslagen: $($directory.FullName)")
+                    Add-DirectoryAuditRecord -List $directoryAudit -Status 'Overgeslagen' -Path $directory.FullName -Reason 'Dubbel doelpad of reparse-lus voorkomen'
+                    $skippedDirectoryCount++
+                    continue
+                }
+                $visitedDirectoryTargets[$canonicalDirectory] = $true
+            }
             $scannedDirectoryCount++
-            Add-DirectoryAuditRecord -List $directoryAudit -Status 'Verwerkt' -Path $directory.FullName -Reason ''
+            $directoryReason = ''
+            if ($IncludeOneDrive -and (($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -and
+                (Test-OneDrivePath -Path $directory.FullName -OneDriveRoots $oneDriveRoots)) {
+                $directoryReason = 'OneDrive-reparse point meegenomen'
+            }
+            Add-DirectoryAuditRecord -List $directoryAudit -Status 'Verwerkt' -Path $directory.FullName -Reason $directoryReason
             try {
                 foreach ($file in $directory.EnumerateFiles()) {
                     if ($State.Cancel) {
@@ -551,11 +651,17 @@ function Start-PictureCleanupScan {
                     $seen[$file.FullName] = $true
                     $nextId++
                     $record = New-FileRecord -File $file -Root $root.FullName -Id $nextId
-                    if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    $isReparseFile = ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+                    $includeReparseFile = $isReparseFile -and $IncludeOneDrive -and
+                        (Test-OneDrivePath -Path $file.FullName -OneDriveRoots $oneDriveRoots)
+                    if ($isReparseFile -and -not $includeReparseFile) {
                         $record.Status = 'Overgeslagen'
                         $record.AnalysisStatus = 'Overgeslagen'
                         Add-FileReason -File $record -Reason 'Reparse point of OneDrive-placeholder overgeslagen'
                         Update-FileCategory -File $record
+                    }
+                    elseif ($includeReparseFile) {
+                        Add-FileReason -File $record -Reason 'OneDrive-placeholder meegenomen; inhoud kan worden gedownload'
                     }
                     [void]$records.Add($record)
                     $State.Processed = $records.Count
@@ -564,16 +670,20 @@ function Start-PictureCleanupScan {
                     }
                 }
                 foreach ($child in $directory.EnumerateDirectories()) {
-                    if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-                        [void]$errors.Add("Submap overgeslagen vanwege reparse point: $($child.FullName)")
-                        Add-DirectoryAuditRecord -List $directoryAudit -Status 'Overgeslagen' -Path $child.FullName -Reason 'Reparse point of OneDrive-placeholder'
-                        $skippedDirectoryCount++
-                        continue
-                    }
                     if (Test-PathWithin -Path $child.FullName -Root $ReviewPath) {
                         Add-DirectoryAuditRecord -List $directoryAudit -Status 'Overgeslagen' -Path $child.FullName -Reason 'Reviewmap uitgesloten'
                         $skippedDirectoryCount++
                         continue
+                    }
+                    if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                        $includeReparseDirectory = $IncludeOneDrive -and
+                            (Test-OneDrivePath -Path $child.FullName -OneDriveRoots $oneDriveRoots)
+                        if (-not $includeReparseDirectory) {
+                            [void]$errors.Add("Submap overgeslagen vanwege reparse point: $($child.FullName)")
+                            Add-DirectoryAuditRecord -List $directoryAudit -Status 'Overgeslagen' -Path $child.FullName -Reason 'Reparse point buiten OneDrive of optie uitgeschakeld'
+                            $skippedDirectoryCount++
+                            continue
+                        }
                     }
                     $stack.Push($child)
                 }
@@ -936,6 +1046,7 @@ function Get-GuiXaml {
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel Grid.Row="0" Grid.Column="0" Margin="4">
                     <TextBlock Text="Bronmappen" FontWeight="SemiBold" />
@@ -964,7 +1075,10 @@ function Get-GuiXaml {
                     <Button x:Name="ResetButton" Content="Nieuwe scan" />
                 </StackPanel>
                 <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3" Margin="6,8,6,0" Foreground="#FF9CA3AF"
-                           Text="De scan wijzigt geen foto's. OneDrive-placeholders en reparse points worden overgeslagen." TextWrapping="Wrap" />
+                           Text="De scan wijzigt geen foto's. Standaard worden OneDrive-placeholders en reparse points overgeslagen." TextWrapping="Wrap" />
+                <CheckBox x:Name="IncludeOneDriveCheckBox" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3"
+                          Content="OneDrive meenemen (kan grote downloads veroorzaken)"
+                          Foreground="#FFFBBF24" Margin="6,8,6,0" />
             </Grid>
         </Border>
         <TabControl x:Name="MainTabs" Grid.Row="2" Background="#FF111827" BorderBrush="#FF374151">
@@ -1451,7 +1565,7 @@ function Update-GuiSummary {
 function Set-GuiEditingEnabled {
     param([bool]$Enabled)
     foreach ($name in @('SourceListBox', 'AddSourceButton', 'RemoveSourceButton', 'ReviewPathTextBox',
-        'BrowseReviewButton', 'BlurThresholdTextBox', 'MinResolutionTextBox', 'ScanButton')) {
+        'BrowseReviewButton', 'BlurThresholdTextBox', 'MinResolutionTextBox', 'IncludeOneDriveCheckBox', 'ScanButton')) {
         (Get-GuiControl $name).IsEnabled = $Enabled
     }
     (Get-GuiControl 'ResetButton').IsEnabled = -not $Enabled
@@ -1559,6 +1673,17 @@ function Invoke-GuiScan {
         if ($blur -lt 0 -or $minimum -lt 1) {
             throw 'Controleer de blur-drempel en minimale resolutie.'
         }
+        $includeOneDrive = (Get-GuiControl 'IncludeOneDriveCheckBox').IsChecked -eq $true
+        if ($includeOneDrive) {
+            $warning = 'OneDrive-bestanden kunnen volledig worden gedownload voor hashing en beeldanalyse. Dit kan veel data, tijd en internetverkeer kosten. Ga alleen verder als je dit wilt.'
+            $confirmation = [Windows.MessageBox]::Show((Get-GuiControl 'Window'), $warning,
+                'OneDrive meenemen?', [Windows.MessageBoxButton]::OKCancel,
+                [Windows.MessageBoxImage]::Warning, [Windows.MessageBoxResult]::Cancel)
+            if ($confirmation -ne [Windows.MessageBoxResult]::OK) {
+                (Get-GuiControl 'StatusTextBlock').Text = 'Scan geannuleerd; er zijn geen bestanden gedownload of verplaatst.'
+                return
+            }
+        }
 
         Clear-GuiResults
         Set-GuiEditingEnabled -Enabled $false
@@ -1589,12 +1714,13 @@ function Invoke-GuiScan {
             DirectoryAudit = @()
             ScannedDirectories = 0
             SkippedDirectories = 0
+            IncludeOneDrive = $includeOneDrive
         })
         $operation = {
-            param($ScriptPath, $State, $Sources, $Review, $Blur, $Minimum)
+            param($ScriptPath, $State, $Sources, $Review, $Blur, $Minimum, $OneDriveOptIn)
             . $ScriptPath
             try {
-                Start-PictureCleanupScan -State $State -SourcePath $Sources -ReviewPath $Review -BlurThreshold $Blur -MinResolution $Minimum
+                Start-PictureCleanupScan -State $State -SourcePath $Sources -ReviewPath $Review -BlurThreshold $Blur -MinResolution $Minimum -IncludeOneDrive:$OneDriveOptIn
             }
             catch {
                 $State.Error = $_.Exception.ToString()
@@ -1604,7 +1730,7 @@ function Invoke-GuiScan {
             }
         }
         Start-BackgroundOperation -ScriptBlock $operation -ArgumentList @($script:PictureCleanupScriptPath, $state,
-            $sources, $review, $blur, $minimum) -State $state -Operation 'Scan'
+            $sources, $review, $blur, $minimum, $includeOneDrive) -State $state -Operation 'Scan'
     }
     catch {
         (Get-GuiControl 'StatusTextBlock').Text = $_.Exception.Message
@@ -1647,6 +1773,9 @@ function Complete-GuiScan {
     (Get-GuiControl 'ProgressBar').Value = 100
     $scanStatus = ('Scan gereed: {0} bestanden in {1} mappen; {2} mappen overgeslagen. {3} duplicaatgroepen en {4} voorgestelde acties.' -f
         $script:Gui.Files.Count, $state.ScannedDirectories, $state.SkippedDirectories, $script:Gui.Groups.Count, $script:Gui.Actions.Count)
+    if ($state.IncludeOneDrive) {
+        $scanStatus += [Environment]::NewLine + 'OneDrive is meegenomen; placeholder-inhoud kan zijn gedownload.'
+    }
     if (-not [string]::IsNullOrEmpty($script:Gui.ReportPath)) {
         $scanStatus += [Environment]::NewLine + "Rapport: $($script:Gui.ReportPath)"
     }
@@ -1975,7 +2104,7 @@ function Get-ExceptionDetail {
 }
 
 function Start-PictureCleanupGui {
-    param([string[]]$SourcePath, [string]$ReviewPath, [double]$BlurThreshold, [int]$MinResolution)
+    param([string[]]$SourcePath, [string]$ReviewPath, [double]$BlurThreshold, [int]$MinResolution, [switch]$IncludeOneDrive)
     if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA) {
         throw 'Start PictureCleanup.ps1 met Windows PowerShell in STA-modus: powershell.exe -STA -NoProfile -File .\PictureCleanup.ps1'
     }
@@ -1991,7 +2120,7 @@ function Start-PictureCleanupGui {
     }
     $script:Gui.Controls = @{}
     $names = @('Window', 'SourceListBox', 'AddSourceButton', 'RemoveSourceButton', 'ReviewPathTextBox',
-        'BrowseReviewButton', 'BlurThresholdTextBox', 'MinResolutionTextBox', 'ScanButton', 'ResetButton',
+        'BrowseReviewButton', 'BlurThresholdTextBox', 'MinResolutionTextBox', 'IncludeOneDriveCheckBox', 'ScanButton', 'ResetButton',
         'CancelButton', 'MainTabs', 'DuplicateGroupsGrid', 'DuplicateFilesGrid', 'DuplicateDetailTitle',
         'DuplicatePreview', 'DuplicatePreviewStatus', 'SetKeeperButton', 'RejectGroupButton', 'ApproveGroupButton', 'ApproveAllGroupsButton', 'ChangesGrid',
         'SelectVisibleButton', 'SelectNoneButton', 'CategoryFilter', 'ChangeSearchBox', 'FilterButton',
@@ -2020,6 +2149,7 @@ function Start-PictureCleanupGui {
     (Get-GuiControl 'ReviewPathTextBox').Text = $ReviewPath
     (Get-GuiControl 'BlurThresholdTextBox').Text = $BlurThreshold.ToString([Globalization.CultureInfo]::CurrentCulture)
     (Get-GuiControl 'MinResolutionTextBox').Text = $MinResolution.ToString([Globalization.CultureInfo]::CurrentCulture)
+    (Get-GuiControl 'IncludeOneDriveCheckBox').IsChecked = [bool]$IncludeOneDrive
     foreach ($category in @('Alle', 'Duplicaten', 'TeBeoordelen', 'Wazig', 'Ordenen')) {
         [void](Get-GuiControl 'CategoryFilter').Items.Add($category)
     }
@@ -2036,5 +2166,5 @@ function Start-PictureCleanupGui {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    Start-PictureCleanupGui -SourcePath $SourcePath -ReviewPath $ReviewPath -BlurThreshold $BlurThreshold -MinResolution $MinResolution
+    Start-PictureCleanupGui -SourcePath $SourcePath -ReviewPath $ReviewPath -BlurThreshold $BlurThreshold -MinResolution $MinResolution -IncludeOneDrive:$IncludeOneDrive
 }

@@ -14,7 +14,7 @@ Add-Type -AssemblyName System.Xaml
 try {
     $window = [Windows.Markup.XamlReader]::Parse((Get-GuiXaml))
     $names = @('SourceListBox', 'AddSourceButton', 'RemoveSourceButton', 'ReviewPathTextBox',
-        'BrowseReviewButton', 'BlurThresholdTextBox', 'MinResolutionTextBox', 'ScanButton', 'ResetButton',
+        'BrowseReviewButton', 'BlurThresholdTextBox', 'MinResolutionTextBox', 'IncludeOneDriveCheckBox', 'ScanButton', 'ResetButton',
         'CancelButton', 'MainTabs', 'DuplicateGroupsGrid', 'DuplicateFilesGrid', 'DuplicateDetailTitle',
         'DuplicatePreview', 'DuplicatePreviewStatus', 'SetKeeperButton', 'RejectGroupButton', 'ApproveGroupButton',
         'ApproveAllGroupsButton', 'ChangesGrid', 'SelectVisibleButton', 'SelectNoneButton', 'CategoryFilter',
@@ -26,6 +26,9 @@ try {
         }
     }
     Initialize-GuiDataGridStyle -Window $window
+    if ($window.FindName('IncludeOneDriveCheckBox').IsChecked -eq $true) {
+        throw 'De OneDrive-optie moet standaard uitgeschakeld zijn.'
+    }
     $picker = New-FolderPickerDialog -InitialPath $HOME
     if ($picker.CheckFileExists -or -not $picker.CheckPathExists -or $picker.ValidateNames -or $picker.AddExtension) {
         throw 'De WPF-mapkiezer heeft een onveilige configuratie.'
