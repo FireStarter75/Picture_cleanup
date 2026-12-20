@@ -42,6 +42,25 @@ powershell.exe -STA -NoProfile -File .\PictureCleanup.ps1 `
 
 Zonder `-SourcePath` kiest de tool de beschikbare standaardfotomappen. Extra mappen kunnen ook in de GUI worden toegevoegd. Kies bij **Map toevoegen** of **Bladeren** de bovenliggende map en klik op **Openen**; je hoeft geen bestand te selecteren. Gewone submappen worden recursief meegenomen.
 
+## Lokaal een exe bouwen
+
+Je kunt op je eigen Windows-pc een single-file `PictureCleanup.exe` bouwen zonder GitHub Actions en zonder PS2EXE. De build gebruikt de standaard `.NET Framework`-compiler `csc.exe` en Windows PowerShell 5.1.
+
+1. Download en pak de nieuwste bronbestanden uit.
+2. Sluit een eventuele geopende `PictureCleanup.exe` voordat je opnieuw bouwt.
+3. Open PowerShell in de uitgepakte map en voer uit:
+
+```powershell
+Unblock-File -LiteralPath '.\tools\Build-LocalExe.ps1'
+powershell.exe -STA -NoProfile -ExecutionPolicy RemoteSigned -File '.\tools\Build-LocalExe.ps1' -CreateShortcut
+```
+
+De build maakt `PictureCleanup.exe` in de projectmap en, met `-CreateShortcut`, ook **Picture Cleanup.lnk** op je bureaublad. Een ander uitvoerpad kan met `-OutputFile` worden opgegeven.
+
+De exe bevat het PowerShell-script als ingebedde resource. Bij iedere start pakt hij een actuele kopie uit naar `%LOCALAPPDATA%\PictureCleanup\PictureCleanup.ps1` en start hij Windows PowerShell verborgen met `RemoteSigned`. Daardoor blijven het scriptpad en de achtergrond-runspaces werken zoals bij de gewone PowerShell-start. Windows PowerShell 5.1 blijft dus vereist.
+
+De exe is **unsigned**. Windows SmartScreen of antivirus kan een waarschuwing tonen; start alleen een exe die je zelf uit deze bronbestanden hebt gebouwd.
+
 ## Werkwijze
 
 1. **Start droge scan**
@@ -92,6 +111,7 @@ Voer de zelfstandige tests zonder extra modules uit:
 ```powershell
 powershell.exe -NoProfile -File .\tests\CoreTests.ps1
 powershell.exe -STA -NoProfile -File .\tests\GuiSmokeTest.ps1
+powershell.exe -NoProfile -File .\tests\BuildSmokeTest.ps1
 ```
 
-De kerntests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, recursieve submapscans, maprapportage, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De GUI-smoketest laadt de volledige XAML via `XamlReader` zonder het venster te openen. De interactieve interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.
+De kerntests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, recursieve submapscans, maprapportage, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De GUI-smoketest laadt de volledige XAML via `XamlReader` zonder het venster te openen. De build-smoketest compileert de exe tijdelijk en vergelijkt de ingebedde script-resource met het bronbestand. De interactieve interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.
