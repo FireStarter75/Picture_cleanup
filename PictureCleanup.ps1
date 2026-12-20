@@ -815,6 +815,7 @@ function Get-GuiXaml {
         WindowStartupLocation="CenterScreen" Background="#FF111827" Foreground="#FFF3F4F6"
         FontFamily="Segoe UI" FontSize="13">
     <Window.Resources>
+        <SolidColorBrush x:Key="GridLineBrush" Color="#FF374151" />
         <Style TargetType="Button">
             <Setter Property="Background" Value="#FF2563EB" />
             <Setter Property="Foreground" Value="White" />
@@ -860,9 +861,9 @@ function Get-GuiXaml {
             <Setter Property="Background" Value="#FF111827" />
             <Setter Property="Foreground" Value="#FFF3F4F6" />
             <Setter Property="BorderBrush" Value="#FF374151" />
-            <Setter Property="GridLinesBrush" Value="#FF374151" />
-            <Setter Property="HorizontalGridLinesBrush" Value="#FF374151" />
-            <Setter Property="VerticalGridLinesBrush" Value="#FF374151" />
+            <Setter Property="GridLinesBrush" Value="{StaticResource GridLineBrush}" />
+            <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource GridLineBrush}" />
+            <Setter Property="VerticalGridLinesBrush" Value="{StaticResource GridLineBrush}" />
             <Setter Property="RowBackground" Value="#FF1F2937" />
             <Setter Property="AlternatingRowBackground" Value="#FF182234" />
             <Setter Property="HeadersVisibility" Value="Column" />
@@ -1890,6 +1891,17 @@ function Register-GuiEvents {
     })
 }
 
+function Get-ExceptionDetail {
+    param([Exception]$Exception)
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $current = $Exception
+    while ($null -ne $current) {
+        [void]$lines.Add(('{0}: {1}' -f $current.GetType().FullName, $current.Message))
+        $current = $current.InnerException
+    }
+    return $lines -join [Environment]::NewLine
+}
+
 function Start-PictureCleanupGui {
     param([string[]]$SourcePath, [string]$ReviewPath, [double]$BlurThreshold, [int]$MinResolution)
     if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA) {
@@ -1900,7 +1912,12 @@ function Start-PictureCleanupGui {
     Add-Type -AssemblyName WindowsBase
     Add-Type -AssemblyName System.Xaml
     Add-Type -AssemblyName System.Windows.Forms
-    $window = [Windows.Markup.XamlReader]::Parse((Get-GuiXaml))
+    try {
+        $window = [Windows.Markup.XamlReader]::Parse((Get-GuiXaml))
+    }
+    catch {
+        throw ("XAML laden mislukt." + [Environment]::NewLine + (Get-ExceptionDetail -Exception $_.Exception))
+    }
     $script:Gui.Controls = @{}
     $names = @('Window', 'SourceListBox', 'AddSourceButton', 'RemoveSourceButton', 'ReviewPathTextBox',
         'BrowseReviewButton', 'BlurThresholdTextBox', 'MinResolutionTextBox', 'ScanButton', 'ResetButton',

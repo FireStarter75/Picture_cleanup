@@ -90,6 +90,7 @@ Voer de zelfstandige tests zonder extra modules uit:
 
 ```powershell
 powershell.exe -NoProfile -File .\tests\CoreTests.ps1
+powershell.exe -STA -NoProfile -File .\tests\GuiSmokeTest.ps1
 ```
 
-De tests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De WPF-interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.
+De kerntests gebruiken uitsluitend tijdelijke bestanden en controleren onder meer duplicaten, bewaarderkeuze, CSV-escaping, botsingen, hash- en tijdstempelbeveiliging, rootvalidatie, verplaatsing en ordeningsvoorstellen. Op Windows komen echte `System.Drawing`-afbeeldingstests bij. De GUI-smoketest laadt de volledige XAML via `XamlReader` zonder het venster te openen. De interactieve interface en geïnstalleerde codecs moeten aanvullend op de doelmachine handmatig worden gecontroleerd.
